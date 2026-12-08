@@ -7,6 +7,18 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
 
+CRISIS_KEYWORDS = [
+    "kill myself",
+    "end my life",
+    "want to die",
+    "suicide",
+    "hurt myself",
+]
+
+def has_explicit_crisis_keywords(text: str) -> bool:
+    normalized = text.lower().strip()
+    return any(keyword in normalized for keyword in CRISIS_KEYWORDS)
+
 # Page configuration and API setup
 st.set_page_config(page_title="Metacognitive Observation Assistant", page_icon="🧭", layout="centered")
 load_dotenv()    
