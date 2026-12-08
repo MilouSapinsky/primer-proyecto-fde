@@ -6,6 +6,8 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
+from typing import Literal
+
 
 CRISIS_KEYWORDS = [
     "kill myself",
@@ -33,10 +35,19 @@ class ThoughtAnalysis(BaseModel):
         description="Primary emotion in 1-2 words"
     )
     intensity: int = Field(
+        ge = 1,
+        le=10, 
         description="Emotion charge level from 1(calm) to 5 (very intense)"
+    )
+    risk_level: Literal["Low", "Medium", "High"] = Field(
+        description=("Clinical risk assessment. Use 'high' if there is any implict or explicit "
+                    "indication of self harm, suicidal ideation, hopelessness with intent, or acute crisis."
+                    "Use 'moderate' for sever distress without self_harm risk. Otherwise 'low'."
+        )
     )
     reflective_question: str = Field(
         description="One open-ended, compassionate question for self-observation."
+                    "Leave empty if risk-level is 'highi'."
     )
 
 # Database helper functions
