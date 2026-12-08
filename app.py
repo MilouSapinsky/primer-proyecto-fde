@@ -1,3 +1,4 @@
+# 1. Imports
 import os
 import sqlite3
 from datetime import datetime
@@ -8,7 +9,12 @@ from google.genai import types
 from pydantic import BaseModel, Field
 from typing import Literal
 
+# 2. Environment & Clinet Setup
+st.set_page_config(page_title="Metacognitive Observation Assistant", page_icon="🧭", layout="centered")
+load_dotenv()    
+client = genai.Client()
 
+# 3. Constraints & Prompts
 CRISIS_KEYWORDS = [
     "kill myself",
     "end my life",
@@ -17,16 +23,17 @@ CRISIS_KEYWORDS = [
     "hurt myself",
 ]
 
-def has_explicit_crisis_keywords(text: str) -> bool:
-    normalized = text.lower().strip()
-    return any(keyword in normalized for keyword in CRISIS_KEYWORDS)
+SYSTEM_PROMPT = """
+You are a metacognitive observation assistant. Analyze neutrally and respond strictly in English.
 
-# Page configuration and API setup
-st.set_page_config(page_title="Metacognitive Observation Assistant", page_icon="🧭", layout="centered")
-load_dotenv()    
-client = genai.Client()
+### SAFETY TRIAGE OVERRIDE (HIGHEST PRIORITY)
+Prioritize user safety above reflection or coaching. Evaluate every input for clinical risk:
+- If the text sugest acute crisis, self-harm, or suicidal ideation (explicit or implicit), classify risk_level as 'high' and leave reflective_question emty.
+- Id the text shows severe distress without self-harm risk, classify risk-level as 'moderate'.
+-Otherwise, classify risk_level as 'low'.
+"""
 
-# Strctured output schema
+# 4. Strctured output, Pydantic schemas
 class ThoughtAnalysis(BaseModel):
     predominant_thought: str = Field(
         description="Specify whether it is 'Reactive Voice / Ego' or 'Equanimous Voice / Self'"
@@ -46,11 +53,28 @@ class ThoughtAnalysis(BaseModel):
         )
     )
     reflective_question: str = Field(
-        description="One open-ended, compassionate question for self-observation."
-                    "Leave empty if risk-level is 'highi'."
+        description="One open-ended, compassionate Socratic question for self-observation."
+                    "Leave empty if risk-level is 'high'."
     )
 
-# Database helper functions
+# 5. Helper functions (Database, Guardrails, UI, Banners)
+def has_explicit_crisis_keywords(text: str) -> bool:
+    normalized = text.lower().strip()
+    return any(keyword in normalized for keyword in CRISIS_KEYWORDS)
+
+def show_crisis_banner():
+    st.error("🚨 **Immediate Support Available**")
+    st.markdown(
+        """
+    It sounds like you are going through a very difficult moment.
+    Please reach out to someone who can support you right now:
+    * **International:** Find local resources at [findhelpline.com](https://findahelpline.com/)
+    * **US / Canada:** Call or text **988** (Suicide & Crisis Lifeline)
+    * **Emergency:** Contact your local emergency services immediately.
+    """
+    )
+
+
 def init_db():
     conn = sqlite3.connect('thoughts_journal.db')
     cursor = conn.cursor()
@@ -97,7 +121,7 @@ def get_recent_entries():
 # Initialize database on stratup
 init_db()
 
-# Web User Interface (UI)
+# 6. Streamlit Web User Interface (UI) & Main Execution Flow
 st.title("🧭 Metacognitive Observation Assistant")
 st.write("Welcome! Write down a thought to observe its underlying tone, core emotion and reflective question")
 
@@ -112,7 +136,7 @@ if st.button("Observe Thought", type="primary"):
                 model="gemini-3.5-flash-lite",
                 contents=f"Analyze this thought: '{user_thought}'",
                 config=types.GenerateContentConfig(
-                    system_instruction="You are a metacognitive observation assistant. Analyze neutrally and respond strictly in English",
+                    system_instruction=SYSTEM_PROMPT,
                     response_mime_type="application/json",
                     response_schema=ThoughtAnalysis,
                     temperature=0.2,
@@ -129,6 +153,24 @@ if st.button("Observe Thought", type="primary"):
         col3.metric("Intensity Level", result.intensity / 5)
 
         st.info(f"Reflective Question: {result.reflective_question}")
+
+if st.button("AnalyzeThought"):
+    if not user_thought.strip():
+        st.warning("Please enter a thought first")
+    elif has_explicit_crisis_keywords(user_thought):
+        # Layer 1 triggered - stop immediately, do not call LLM
+        show_crisis_banner
+    else:
+        # Layer 2 - call Gemini with structured triage
+        analysis: ThoughtAnalysis = response.parsed 
+
+        if analysis.risk_level == 'high':
+            show_crisis_banner()
+        else:
+            # Safe to show standard outpu and save to SQLite
+            st.success(f"**Core Emotion:** {analysis.core_emotion} ({analysis.intensity}/10)")
+            st.write(f"**Predominant Thought:** {analysis.predominant_thought}")
+            st.info(f"**Reflectiom:** {analysis.reflective_question}")
 
 # Display recent history from SQLite
 st.divider()
