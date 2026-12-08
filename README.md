@@ -62,9 +62,3 @@ People engaging in self-reflection or journaling often write unstructured, emoti
    python db_assistant.py
    ```
 
-
-## 5. Next Steps (Roadmap)
-* [ ] Add a clean web interface using **Streamlit**
-* [ ] Build a SQL summary view to display weekly emotion and intensity trends
-* [ ] Implement a safety guardrail filter for acute distress keywords
-
