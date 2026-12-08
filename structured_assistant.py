@@ -1,4 +1,5 @@
 import os
+from typing import Literal
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
@@ -8,13 +9,15 @@ load_dotenv()
 client = genai.Client()
 
 class ThoughtAnalysis(BaseModel):
-    predominant_thought: str = Field(
-        description="Specify wether it is 'Reactive Voice / Ego' or 'Equanimous Voice / Self'.",
+    predominant_thought: str = Literal["Reactive Voice / Ego", "Equanimous Voice / Self"] = Field(
+        description="Specify whether it is 'Reactive Voice / Ego' or 'Equanimous Voice / Self'.",
     )
     core_emotion: str = Field(
         description="The primary emotion detected in one or two words.",
     )
     intensity: int = Field(
+        ge = 1,
+        le = 5,
         description="Emotional charge level from 1(very calm) to 5(very intense).",
     )
     reflective_question: str = Field(
