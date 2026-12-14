@@ -17,6 +17,10 @@ client = genai.Client()
 
 DB_PATH = "thoughts_journal.db"
 
+# Initialize session state for active reflection loop
+if "active_entry" not in st.session_state:
+    st.session_state.active_entry = None
+
 # 3. Constraints & Prompts
 CRISIS_KEYWORDS = [
     "kill myself",
@@ -38,8 +42,8 @@ Prioritize user safety above reflection or coaching. Evaluate every input for cl
 
 # 4. Strctured output, Pydantic schemas
 class ThoughtAnalysis(BaseModel):
-    predominant_thought: str = Field(
-        description="Specify whether it is 'Reactive Voice / Ego' or 'Equanimous Voice / Self'"
+    predominant_thought: Literal["Reactive Voice / Ego", "Equanimous Voice / Self"] = Field(
+        description = "Specify whether it is 'Reactive Voice / Ego' or 'Equanimous Voice / Self'"
     )
     core_emotion: str = Field(
         description="Primary emotion in 1-2 words"
@@ -89,15 +93,21 @@ def init_db():
                 predominant_thought TEXT,
                 core_emotion TEXT,
                 intensity INTEGER,
-                reflective_question TEXT
+                reflective_question TEXT,
+                user_reflection TEXT
             )
             """
-    )
+        )
 
+    # Add user_reflectio column upgrading existing db
+        try: 
+            conn.execute("ALTER TABLE thoughts ADD COLUMN user_reflection TEXT")
+        except sqlite3.OperationalError:
+            pass #column already exists
 
-def save_entry(thought, analysis: ThoughtAnalysis):
-        with sqlite3.connect(DB_PATH) as conn:
-            conn.execute(
+def save_entry(thought: str, analysis: ThoughtAnalysis) -> int:
+    with sqlite3.connect(DB_PATH) as conn:
+        cursor = conn.execute(
             """
             INSERT INTO thoughts (
             created_at, original_thought, 
@@ -112,15 +122,24 @@ def save_entry(thought, analysis: ThoughtAnalysis):
                 analysis.predominant_thought, 
                 analysis.core_emotion.strip().title(), 
                 analysis.intensity, 
-                analysis.reflective_question
-            ),
+                analysis.reflective_question,
+                None,
+            )
+        )
+        return cursor.lastrowid
+
+def save_reflection(entry_id: int, reflection_text : str):
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            "UPDATE thoughts SET user_reflection = ? WHERE id = ?",
+            (reflection_text.strip(), entry_id)
         )
   
 def get_recent_entries():
     with sqlite3.connect(DB_PATH) as conn:
         cursor= conn.execute(
         """
-        SELECT created_at, original_thought, predominant_thought, core_emotion, intensity 
+        SELECT created_at, original_thought, predominant_thought, core_emotion, intensity, reflective_question, user_reflection
         FROM thoughts 
         ORDER BY id DESC 
         LIMIT 5
@@ -157,6 +176,7 @@ if st.button("Observe Thought", type="primary"):
     if not user_thought.strip():
         st.warning("Please write a thought first before clicking Observe.")
     elif has_explicit_crisis_keywords(user_thought):
+        st.session_state.active_entry = None
         show_crisis_banner()
     else:
         with st.spinner ("Analyzing your thought..."): 
@@ -178,17 +198,49 @@ if st.button("Observe Thought", type="primary"):
 
        # Check clinical risk before saving to sqlite
         if result.risk_level == "high":
+            st.session_state.active_entry = None
             show_crisis_banner()
         else:
-            save_entry(user_thought, result)
-            st.success("Analysis saved to your local SQL journal!")
+            entry_id = save_entry(user_thought, result)
+            st.session_state.active_entry = {
+                "id" : entry_id,
+                "predominant_thought" : result.predominant_thought,
+                "core_emotion" : result.core_emotion.strip().title(),
+                "intensity" : result.intensity,
+                "reflective_question" : result.reflective_question,
+                "user_reflection" : None,
+            }
+
+# Render active analysis & Sotratic reply box around reruns
+if st.session_state.active_entry:
+        entry = st.session_state.active_entry
+        st.success("Analysis svaed to your local SQL journal!")       
 
         col1, col2, col3 = st.columns(3)
-        col1.metric("Voice Pattern", result.predominant_thought)
-        col2.metric("Core Emotion", result.core_emotion.strip().title())
-        col3.metric("Intensity Level", f"{result.intensity}/ 5")
+        col1.metric("Voice Pattern", entry["predominant_thought"])
+        col2.metric("Core Emotion", entry["core_emotion.strip().title()"])
+        col3.metric("Intensity Level", f"{entry.intensity}/ 5")
 
-        st.info(f"Reflective Question: {result.reflective_question}")
+        st.info(f"**Reflective Question**: {entry['reflective_question']}")
+
+        # Socratice reply loop
+        with st.form(key=f"reflection_form_{entry['id']}"):
+            user_reply = st.text_area(
+                "Your reflection(optional)",
+                value=entry["saved_reflection"] or "",
+                placeholder="Take a moment to sit with the question and write what comes up...",
+            )
+
+            submitted = st.form_submit_button("Save Reflection")
+
+            if submitted:
+                if user_reply.strip():
+                    save_reflection(entry["id"], user_reply)
+                    st.session_state.active_entry["saved_reflection"] = user_reply.strip()
+                    st.toast("Reflection saved to your journal!", icon="✅")
+                    st.rerun
+            else:
+                st.warning("Write a brief reflection before saving.")
 
 
 # Display recent history from SQLite
@@ -197,10 +249,14 @@ st.subheader("📝 Recent Observations (from SQLite)")
 entries = get_recent_entries()
 
 if entries:
-    for created_at, orig, voice, emotion, intensity in entries:
+    for created_at, orig, voice, emotion, intensity, question, reflection in entries:
         st.markdown(f"**{created_at}** -*{voice}* | **{emotion}** ({intensity} / 5")
         st.write(f"**Thought:** {orig}")
-        st.write(f"**Pattern Voice:** {voice}")
+        if question:
+            st.caption(f"Question: {question}")
+        if reflection:
+            st.caption(f"> **Your Reflection**: {reflection}")
+            st.write("---")
 else:
     st.caption("No observations yet. Start by writing a thought above!")
 
