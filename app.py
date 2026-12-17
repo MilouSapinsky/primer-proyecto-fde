@@ -11,7 +11,11 @@ from typing import Literal
 import pandas as pd
 
 # 2. Environment & Clinet Setup
-st.set_page_config(page_title="Metacognitive Observation Assistant", page_icon="🧭", layout="centered")
+st.set_page_config(
+    page_title="Metacognitive Observation Assistant", 
+    page_icon="🧭", 
+    layout="centered"
+    )
 load_dotenv()    
 client = genai.Client()
 
@@ -56,7 +60,7 @@ class ThoughtAnalysis(BaseModel):
     risk_level: Literal["low", "medium", "high"] = Field(
         description=("Clinical risk assessment. Use 'high' if there is any implict or explicit "
                     "indication of self harm, suicidal ideation, hopelessness with intent, or acute crisis."
-                    "Use 'moderate' for severe distress without self_harm risk. Otherwise 'low'."
+                    "Use 'medium' for severe distress without self_harm risk. Otherwise 'low'."
         )
     )
     reflective_question: str = Field(
@@ -113,8 +117,10 @@ def save_entry(thought: str, analysis: ThoughtAnalysis) -> int:
             created_at, original_thought, 
             predominant_thought, 
             core_emotion, intensity, 
-            reflective_question)
-            VALUES (?, ?, ?, ?, ?, ?)
+            reflective_question, 
+            user_reflection
+        )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """, 
             (
                 datetime.now().strftime("%Y-%m-%d %H:%M:%S"), 
@@ -168,9 +174,14 @@ init_db()
 
 # 6. Streamlit Web User Interface (UI) & Main Execution Flow
 st.title("🧭 Metacognitive Observation Assistant")
-st.write("Welcome! Write down a thought to observe its underlying tone, core emotion and reflective question")
+st.write(
+    "Welcome! Write down a thought to observe its underlying tone, core emotion and reflective question"
+)
 
-user_thought = st.text_area("What thought is on your mind right now?", placeholder="e.g.,I feel like if I don't control every detail everything will fall apart...")
+user_thought = st.text_area(
+    "What thought is on your mind right now?", 
+    placeholder="e.g.,I feel like if I don't control every detail everything will fall apart..."
+)
 
 if st.button("Observe Thought", type="primary"):
     if not user_thought.strip():
@@ -205,21 +216,21 @@ if st.button("Observe Thought", type="primary"):
             st.session_state.active_entry = {
                 "id" : entry_id,
                 "predominant_thought" : result.predominant_thought,
-                "core_emotion" : result.core_emotion.strip().title(),
+                "core_emotion" : result.core_emotion,
                 "intensity" : result.intensity,
                 "reflective_question" : result.reflective_question,
-                "user_reflection" : None,
+                "saved_reflection" : None,
             }
 
 # Render active analysis & Sotratic reply box around reruns
 if st.session_state.active_entry:
         entry = st.session_state.active_entry
-        st.success("Analysis svaed to your local SQL journal!")       
+        st.success("Analysis saved to your local SQL journal!")       
 
         col1, col2, col3 = st.columns(3)
         col1.metric("Voice Pattern", entry["predominant_thought"])
-        col2.metric("Core Emotion", entry["core_emotion.strip().title()"])
-        col3.metric("Intensity Level", f"{entry.intensity}/ 5")
+        col2.metric("Core Emotion", entry["core_emotion"].strip().title())
+        col3.metric("Intensity Level", f"{entry["intensity"]/ 5}")
 
         st.info(f"**Reflective Question**: {entry['reflective_question']}")
 
@@ -236,11 +247,11 @@ if st.session_state.active_entry:
             if submitted:
                 if user_reply.strip():
                     save_reflection(entry["id"], user_reply)
-                    st.session_state.active_entry["saved_reflection"] = user_reply.strip()
+                    st.session_state.active_entry["save_reflection"] = user_reply.strip()
                     st.toast("Reflection saved to your journal!", icon="✅")
-                    st.rerun
-            else:
-                st.warning("Write a brief reflection before saving.")
+                    st.rerun()
+                else:
+                    st.warning("Write a brief reflection before saving.")
 
 
 # Display recent history from SQLite
@@ -250,13 +261,13 @@ entries = get_recent_entries()
 
 if entries:
     for created_at, orig, voice, emotion, intensity, question, reflection in entries:
-        st.markdown(f"**{created_at}** -*{voice}* | **{emotion}** ({intensity} / 5")
+        st.markdown(f"**{created_at}** -*{voice}* | **{emotion}** {intensity} / 5")
         st.write(f"**Thought:** {orig}")
         if question:
             st.caption(f"Question: {question}")
         if reflection:
             st.caption(f"> **Your Reflection**: {reflection}")
-            st.write("---")
+        st.write("---")
 else:
     st.caption("No observations yet. Start by writing a thought above!")
 
